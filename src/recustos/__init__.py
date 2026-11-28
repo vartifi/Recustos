@@ -1,0 +1,1 @@
+"""Recustos application package."""
