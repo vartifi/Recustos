@@ -21,6 +21,8 @@ dist/
 *.egg-info/
 
 # Local environment variables
+/data/*
+!/data/.gitkeep
 .env
 .env.*
 !.env.example

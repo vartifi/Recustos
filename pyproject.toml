@@ -7,7 +7,9 @@ authors = [
     { name = "vartifi", email = "vartifi@gmail.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "pydantic>=2,<3",
+]
 
 [project.scripts]
 recustos = "recustos.main:main"
