@@ -1,25 +1,60 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-from recustos.domain.notes import Note, NoteReadError
+from recustos.domain.notes import Note, NoteListing, NoteReadError
+
+DATA_ROOT = Path(__file__).resolve().parents[3] / "data"
 
 
 class MarkdownNoteRepository:
-    def __init__(self, root: str | Path) -> None:
+    def __init__(self, root: str | Path = DATA_ROOT) -> None:
         self.root = Path(root).resolve(strict=True)
+        if not self.root.is_relative_to(DATA_ROOT):
+            raise ValueError("Notes root must be inside the project's data directory")
         if not self.root.is_dir():
             raise ValueError("Notes root must be a directory")
 
-    def read(self, path: str) -> Note:
+    def _resolve_path(self, path: str) -> Path:
         relative = Path(path)
         if relative.is_absolute() or ".." in relative.parts:
             raise NoteReadError("Use a relative path inside the notes directory")
-        if relative.suffix.lower() != ".md":
-            raise NoteReadError("Only .md files can be read")
+        if any(part.startswith(".") for part in relative.parts):
+            raise NoteReadError("Hidden paths are not available")
 
         file = (self.root / relative).resolve()
         if not file.is_relative_to(self.root):
-            raise NoteReadError("The file is outside the notes directory")
+            raise NoteReadError("The path is outside the notes directory")
+        return file
+
+    def list_notes(self, path: str = "") -> NoteListing:
+        directory = self._resolve_path(path)
+        try:
+            entries = sorted(directory.iterdir())
+        except OSError as exc:
+            raise NoteReadError(f"Cannot list notes '{path}': {exc.strerror}") from exc
+
+        folders = []
+        notes = []
+        for entry in entries:
+            if entry.name.startswith(".") or entry.is_symlink():
+                continue
+            relative = entry.relative_to(self.root).as_posix()
+            if entry.is_dir():
+                folders.append(relative)
+            elif entry.is_file() and entry.suffix.lower() == ".md":
+                notes.append(relative)
+        return NoteListing(
+            path=""
+            if directory == self.root
+            else directory.relative_to(self.root).as_posix(),
+            folders=folders,
+            notes=notes,
+        )
+
+    def read(self, path: str) -> Note:
+        file = self._resolve_path(path)
+        if Path(path).suffix.lower() != ".md" or file.suffix.lower() != ".md":
+            raise NoteReadError("Only .md files can be read")
 
         try:
             content = file.read_text(encoding="utf-8")
@@ -32,7 +67,7 @@ class MarkdownNoteRepository:
             raise NoteReadError(f"Cannot read note '{path}': {exc.strerror}") from exc
 
         return Note(
-            path=relative.as_posix(),
+            path=Path(path).as_posix(),
             title=file.stem,
             content=content,
             modified_at=datetime.fromtimestamp(modified_at, tz=UTC),
