@@ -22,6 +22,9 @@ build-backend = "uv_build"
 dev = [
     "ruff>=0.17.6",
 ]
+testing = [
+    "pytest>=9.2.0",
+]
 
 [tool.ruff]
 target-version = "py313"
