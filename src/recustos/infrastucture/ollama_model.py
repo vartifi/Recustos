@@ -4,9 +4,14 @@ from ollama import Client
 
 
 class OllamaModel:
-    def __init__(self, model: str, host: str = "http://localhost:11434") -> None:
+    def __init__(
+        self,
+        model: str,
+        host: str = "http://localhost:11434",
+        timeout: float = 120.0,
+    ) -> None:
         self.model = model
-        self.client = Client(host=host, timeout=120.0)
+        self.client = Client(host=host, timeout=timeout)
 
     def chat(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
@@ -24,6 +29,7 @@ class OllamaModel:
             model=self.model,
             messages=messages,
             tools=definitions,
+            think=False,
             stream=False,
         )
         return response.message.model_dump(exclude_none=True)

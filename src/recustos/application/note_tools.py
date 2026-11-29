@@ -61,7 +61,8 @@ class NoteTools:
                 "type": "function",
                 "name": "read_note",
                 "description": (
-                    "Read a .md file by a relative path inside the notes root in data."
+                    "Read a .md file using a path returned by "
+                    "list_notes or search_notes."
                 ),
                 "parameters": {
                     "type": "object",
@@ -75,6 +76,7 @@ class NoteTools:
                 "name": "list_notes",
                 "description": (
                     "List immediate folders and .md files inside the notes root. "
+                    "Use path='' to list the root. "
                     "Use returned relative paths for navigation and reading."
                 ),
                 "parameters": {

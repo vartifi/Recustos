@@ -1,6 +1,6 @@
 import json
 from datetime import UTC, datetime
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -29,6 +29,42 @@ def test_agent_returns_model_answer(agent: NoteAgent, model: Mock) -> None:
 
     assert agent.run("Hello") == "Hello!"
     assert model.chat.call_count == 1
+
+
+def test_agent_calls_date_and_time_tools(agent: NoteAgent, model: Mock) -> None:
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+    model.chat.side_effect = [
+        {
+            "role": "assistant",
+            "tool_calls": [
+                {"function": {"name": "get_current_date", "arguments": {}}},
+                {"function": {"name": "get_current_time", "arguments": {}}},
+            ],
+        },
+        {"role": "assistant", "content": "Сейчас 29 ноября, 12:00 UTC"},
+    ]
+
+    with patch("recustos.application.time_tools.datetime") as clock:
+        clock.now.return_value.astimezone.return_value = now
+        result = agent.run("Какие сейчас дата и время?")
+
+    assert result == "Сейчас 29 ноября, 12:00 UTC"
+    assert clock.now.call_count == 2
+    messages, definitions = model.chat.call_args.args
+    assert "2026-11-29" not in messages[0]["content"]
+    tool_messages = [message for message in messages if message["role"] == "tool"]
+    assert json.loads(tool_messages[0]["content"]) == {
+        "date": "2026-11-29",
+        "timezone": "UTC",
+        "utc_offset": "+0000",
+    }
+    assert json.loads(tool_messages[1]["content"]) == {
+        "datetime": "2026-11-29T12:00:00+00:00",
+        "timezone": "UTC",
+    }
+    assert {"get_current_date", "get_current_time"}.issubset(
+        {tool["name"] for tool in definitions}
+    )
 
 
 def test_agent_executes_tools_and_returns_results_to_model(
