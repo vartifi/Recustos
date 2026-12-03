@@ -7,11 +7,12 @@ from pathlib import Path
 from types import FrameType
 from typing import NoReturn
 
-from httpx import HTTPError, TimeoutException
-from ollama import ResponseError
+from httpx import HTTPError
 
 from recustos.application.agent import NoteAgent
 from recustos.domain.notes import NoteReadError
+from recustos.presentation.errors import render_error
+from recustos.presentation.tools.answer import render_answer
 
 
 class AgentTimeoutError(RuntimeError):
@@ -39,10 +40,12 @@ def create_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("prompt", nargs="?", help="Question to send to the agent")
     parser.add_argument(
-        "--model", default="qwen2.5:3b", help="Local Ollama model (default: qwen2.5:3b)"
+        "--model",
+        default="deepseek-flash",
+        help="DeepSeek model (default: deepseek-flash)",
     )
     parser.add_argument(
-        "--host", default="http://localhost:11434", help="Ollama server address"
+        "--host", default="https://api.deepseek.com", help="DeepSeek API base URL"
     )
     parser.add_argument(
         "--notes", type=Path, help="Notes root inside the project's data"
@@ -74,30 +77,23 @@ def run_cli(agent: NoteAgent, prompt: str | None = None, timeout: float = 120.0)
             answer = agent.run(prompt)
     except AgentTimeoutError:
         print(
-            f"Error: agent exceeded the total time limit of {timeout:g} seconds. "
-            "Use --verbose to see the current step.",
+            f"Ошибка: агент превысил общий лимит времени {timeout:g} сек. "
+            "Используй --verbose для просмотра шагов.",
             file=sys.stderr,
         )
         return 1
-    except TimeoutException:
-        print(
-            "Error: Ollama did not respond before the request timed out. "
-            "Check Ollama logs or increase --timeout (for example, --timeout 600).",
-            file=sys.stderr,
-        )
-        return 1
-    except ConnectionError:
-        print(
-            "Error: cannot connect to Ollama. Check that it is running.",
-            file=sys.stderr,
-        )
-        return 1
-    except (ResponseError, HTTPError, NoteReadError, ValueError, RuntimeError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+    except (
+        ConnectionError,
+        HTTPError,
+        NoteReadError,
+        ValueError,
+        RuntimeError,
+    ) as exc:
+        print(render_error(exc), file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("Cancelled.", file=sys.stderr)
         return 130
 
-    print(answer)
+    print(render_answer(answer))
     return 0

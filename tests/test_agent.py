@@ -1,12 +1,15 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from unittest.mock import Mock, patch
 
 import pytest
 
 from recustos.application.agent import ChatModel, NoteAgent
-from recustos.application.note_tools import NoteRepository, NoteTools
-from recustos.domain.notes import Note, NoteListing, NoteReadError
+from recustos.application.ports import NoteRepository
+from recustos.application.tools.notes import NoteTools
+from recustos.domain.folders import Folder
+from recustos.domain.notes import Note, NoteReadError
+from recustos.domain.notify import Notify
 
 
 @pytest.fixture
@@ -44,7 +47,7 @@ def test_agent_calls_date_and_time_tools(agent: NoteAgent, model: Mock) -> None:
         {"role": "assistant", "content": "Сейчас 29 ноября, 12:00 UTC"},
     ]
 
-    with patch("recustos.application.time_tools.datetime") as clock:
+    with patch("recustos.application.tools.time.datetime") as clock:
         clock.now.return_value.astimezone.return_value = now
         result = agent.run("Какие сейчас дата и время?")
 
@@ -70,20 +73,20 @@ def test_agent_calls_date_and_time_tools(agent: NoteAgent, model: Mock) -> None:
 def test_agent_executes_tools_and_returns_results_to_model(
     agent: NoteAgent, model: Mock, repository: Mock
 ) -> None:
-    listing = NoteListing(path="", folders=[], notes=["python.md"])
+    folder = Folder(path="", folders=[], notes=["python.md"])
     note = Note(
         path="python.md",
         title="python",
         content="Python notes",
         modified_at=datetime(2026, 11, 29, tzinfo=UTC),
     )
-    repository.list_notes.return_value = listing
+    repository.get_folder.return_value = folder
     repository.read.return_value = note
     model.chat.side_effect = [
         {
             "role": "assistant",
             "tool_calls": [
-                {"function": {"name": "list_notes", "arguments": {}}},
+                {"function": {"name": "get_folder", "arguments": {}}},
             ],
         },
         {
@@ -99,15 +102,15 @@ def test_agent_executes_tools_and_returns_results_to_model(
 
     assert result == "Found Python notes in python.md"
     assert model.chat.call_count == 3
-    repository.list_notes.assert_called_once_with("")
+    repository.get_folder.assert_called_once_with("")
     repository.read.assert_called_once_with("python.md")
     messages = model.chat.call_args.args[0]
     tool_messages = [message for message in messages if message["role"] == "tool"]
     assert [message["tool_name"] for message in tool_messages] == [
-        "list_notes",
+        "get_folder",
         "read_note",
     ]
-    assert json.loads(tool_messages[0]["content"]) == listing.model_dump(mode="json")
+    assert json.loads(tool_messages[0]["content"]) == folder.model_dump(mode="json")
     assert json.loads(tool_messages[1]["content"]) == note.model_dump(mode="json")
 
 
@@ -138,13 +141,121 @@ def test_agent_returns_tool_error_to_model(
 
 def test_agent_stops_at_step_limit(model: Mock, repository: Mock) -> None:
     agent = NoteAgent(model=model, tools=NoteTools(repository), max_steps=2)
-    repository.list_notes.return_value = NoteListing(path="", folders=[], notes=[])
+    repository.get_folder.return_value = Folder(path="", folders=[], notes=[])
     model.chat.return_value = {
         "role": "assistant",
-        "tool_calls": [{"function": {"name": "list_notes", "arguments": {}}}],
+        "tool_calls": [{"function": {"name": "get_folder", "arguments": {}}}],
     }
 
     with pytest.raises(RuntimeError, match="step limit"):
         agent.run("Explore my notes")
 
     assert model.chat.call_count == 2
+
+
+def test_agent_rejects_empty_model_response(agent: NoteAgent, model: Mock) -> None:
+    model.chat.return_value = {"role": "assistant", "content": ""}
+
+    with pytest.raises(RuntimeError, match="no answer and no tool calls"):
+        agent.run("Find my notes")
+
+
+@pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "get_notify_tasks",
+        "get_latest_notify_tasks",
+        "get_upcoming_notify_tasks",
+        "get_overdue_notify_tasks",
+    ],
+)
+def test_agent_returns_deadline_data_without_model_rewriting(
+    agent: NoteAgent, model: Mock, empty: bool, tool: str
+) -> None:
+    items = [
+        Notify(
+            deadline=date(2026, 12, 2),
+            title="Lab",
+            source="deadlines.md",
+            completed=False,
+        )
+    ]
+    if empty:
+        items = []
+    agent.functions[tool] = Mock(return_value=items)
+    model.chat.side_effect = [
+        {
+            "role": "assistant",
+            "tool_calls": [{"function": {"name": tool, "arguments": {}}}],
+        },
+        {"role": "assistant", "content": "Invented task and date"},
+    ]
+
+    assert agent.run("Current deadlines") == items
+    assert model.chat.call_count == 1
+
+
+def test_deadline_failure_does_not_go_back_to_model(
+    agent: NoteAgent, model: Mock
+) -> None:
+    agent.functions["get_latest_notify_tasks"] = Mock(
+        side_effect=NoteReadError("Missing source")
+    )
+    model.chat.return_value = {
+        "role": "assistant",
+        "tool_calls": [
+            {"function": {"name": "get_latest_notify_tasks", "arguments": {}}}
+        ],
+    }
+
+    with pytest.raises(RuntimeError, match="Missing source"):
+        agent.run("Current deadlines")
+
+    assert model.chat.call_count == 1
+
+
+@pytest.mark.parametrize("tool", ["get_material", "get_table"])
+@pytest.mark.parametrize("empty", [False, True])
+def test_agent_returns_source_text_without_model_rewriting(
+    agent: NoteAgent, model: Mock, tool: str, empty: bool
+) -> None:
+    note = Note(
+        path="source.md",
+        title="Source",
+        content="| Name | Score |\n| Northern wind | 8/10 |",
+        modified_at=datetime(2026, 12, 2, tzinfo=UTC),
+    )
+    items = [] if empty else [note]
+    agent.functions[tool] = Mock(return_value=items)
+    model.chat.side_effect = [
+        {
+            "role": "assistant",
+            "tool_calls": [{"function": {"name": tool, "arguments": {}}}],
+        },
+        {"role": "assistant", "content": "Invented content"},
+    ]
+
+    result = agent.run("Show my materials or table")
+
+    if empty:
+        assert result == (
+            "Материалы не найдены." if tool == "get_material" else "Таблицы не найдены."
+        )
+    else:
+        assert result == items
+    assert model.chat.call_count == 1
+
+
+@pytest.mark.parametrize("tool", ["get_material", "get_table"])
+def test_source_failure_is_not_rewritten_by_model(
+    agent: NoteAgent, model: Mock, tool: str
+) -> None:
+    agent.functions[tool] = Mock(side_effect=NoteReadError("Missing source"))
+    model.chat.return_value = {
+        "role": "assistant",
+        "tool_calls": [{"function": {"name": tool, "arguments": {}}}],
+    }
+    with pytest.raises(RuntimeError, match="Missing source"):
+        agent.run("Show my sources")
+    assert model.chat.call_count == 1

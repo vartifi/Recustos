@@ -3,8 +3,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from recustos.application.note_tools import NoteRepository, NoteTools
-from recustos.domain.notes import Note, NoteListing, NoteMatch, NoteReadError
+from recustos.application.ports import NoteRepository
+from recustos.application.tools.notes import NoteTools
+from recustos.domain.folders import Folder
+from recustos.domain.notes import Note, NoteMatch, NoteReadError
 
 
 def test_read_note_returns_note() -> None:
@@ -34,32 +36,32 @@ def test_read_note_propagates_error() -> None:
 
 
 @pytest.mark.parametrize("path", ["", "Programming"])
-def test_list_notes_returns_listing(path: str) -> None:
-    expected = NoteListing(path=path, folders=["Programming/Python"], notes=[])
+def test_get_folder_returns_folder(path: str) -> None:
+    expected = Folder(path=path, folders=["Programming/Python"], notes=[])
     repository = Mock(spec=NoteRepository)
-    repository.list_notes.return_value = expected
+    repository.get_folder.return_value = expected
     tools = NoteTools(repository)
 
-    result = tools.list_notes(path)
+    result = tools.get_folder(path)
 
     assert result == expected
-    repository.list_notes.assert_called_once_with(path)
+    repository.get_folder.assert_called_once_with(path)
 
 
-def test_list_notes_propagates_error() -> None:
+def test_get_folder_propagates_error() -> None:
     repository = Mock(spec=NoteRepository)
-    repository.list_notes.side_effect = NoteReadError("Cannot list notes")
+    repository.get_folder.side_effect = NoteReadError("Cannot list notes")
     tools = NoteTools(repository)
 
     with pytest.raises(NoteReadError, match="Cannot list notes"):
-        tools.list_notes("missing")
+        tools.get_folder("missing")
 
 
 def test_search_notes_recursively_and_limit_results() -> None:
     repository = Mock(spec=NoteRepository)
-    repository.list_notes.side_effect = [
-        NoteListing(path="", folders=["Programming"], notes=[]),
-        NoteListing(
+    repository.get_folder.side_effect = [
+        Folder(path="", folders=["Programming"], notes=[]),
+        Folder(
             path="Programming",
             folders=[],
             notes=[
@@ -94,13 +96,13 @@ def test_search_notes_recursively_and_limit_results() -> None:
         ),
     ]
     assert repository.read.call_count == 2
-    repository.list_notes.assert_any_call("")
-    repository.list_notes.assert_any_call("Programming")
+    repository.get_folder.assert_any_call("")
+    repository.get_folder.assert_any_call("Programming")
 
 
 def test_search_notes_returns_no_matches() -> None:
     repository = Mock(spec=NoteRepository)
-    repository.list_notes.return_value = NoteListing(
+    repository.get_folder.return_value = Folder(
         path="Programming", folders=[], notes=["Programming/go.md"]
     )
     repository.read.return_value = Note(
@@ -112,13 +114,22 @@ def test_search_notes_returns_no_matches() -> None:
     tools = NoteTools(repository)
 
     assert tools.search_notes("Python", path="Programming") == []
-    repository.list_notes.assert_called_once_with("Programming")
+    repository.get_folder.assert_called_once_with("Programming")
 
 
 def test_search_notes_propagates_error() -> None:
     repository = Mock(spec=NoteRepository)
-    repository.list_notes.side_effect = NoteReadError("Cannot list notes")
+    repository.get_folder.side_effect = NoteReadError("Cannot list notes")
     tools = NoteTools(repository)
 
     with pytest.raises(NoteReadError, match="Cannot list notes"):
         tools.search_notes("Python", path="missing")
+
+
+def test_search_notes_excludes_vault_instructions() -> None:
+    repository = Mock(spec=NoteRepository)
+    repository.get_folder.return_value = Folder(path="", folders=[], notes=["VAULT.md"])
+    tools = NoteTools(repository)
+
+    assert tools.search_notes("дедлайн") == []
+    repository.read.assert_not_called()

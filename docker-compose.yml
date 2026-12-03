@@ -1,30 +1,17 @@
 services:
-  ollama:
-    image: ollama/ollama:latest
-    ports:
-      - "127.0.0.1:${OLLAMA_PORT:-11435}:11434"
-    environment:
-      OLLAMA_NO_CLOUD: "1"
-    volumes:
-      - ollama:/root/.ollama
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  cli:
+  cli: &app
     profiles: ["cli"]
     build: .
     entrypoint:
       - recustos
       - --host
-      - http://ollama:11434
+      - https://api.deepseek.com
       - --model
-      - "${OLLAMA_MODEL:-qwen2.5:3b}"
+      - "${DEEPSEEK_MODEL:-deepseek-flash}"
       - --notes
       - /app/data
+    environment: &environment
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
     volumes:
       - type: bind
         source: "${NOTES_DIR:-./data}"
@@ -34,10 +21,23 @@ services:
           create_host_path: false
       - /etc/localtime:/etc/localtime:ro
     stdin_open: true
-    tty: true
+    tty: false
     init: true
 
-volumes:
-  ollama:
-    external: true
-    name: ollama
+  telegram:
+    <<: *app
+    profiles: ["telegram"]
+    entrypoint:
+      - recustos-tg
+      - --host
+      - https://api.deepseek.com
+      - --model
+      - "${DEEPSEEK_MODEL:-deepseek-flash}"
+      - --notes
+      - /app/data
+    environment:
+      <<: *environment
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_ALLOWED_USER_ID: "${TELEGRAM_ALLOWED_USER_ID:-}"
+    stdin_open: false
+    tty: false

@@ -14,12 +14,6 @@ class NoteReadError(Exception):
     pass
 
 
-class NoteListing(BaseModel):
-    path: str
-    folders: list[str]
-    notes: list[str]
-
-
 class NoteMatch(BaseModel):
     path: str
     title: str

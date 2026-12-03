@@ -8,12 +8,14 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
-    "ollama>=0.6.3",
+    "httpx>=0.28,<1",
     "pydantic>=2,<3",
+    "python-telegram-bot>=22,<23",
 ]
 
 [project.scripts]
 recustos = "recustos.main:main"
+recustos-tg = "recustos.telegram_main:main"
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]

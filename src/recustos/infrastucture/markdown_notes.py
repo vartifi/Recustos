@@ -1,7 +1,8 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-from recustos.domain.notes import Note, NoteListing, NoteReadError
+from recustos.domain.folders import Folder
+from recustos.domain.notes import Note, NoteReadError
 
 DATA_ROOT = Path(__file__).resolve().parents[3] / "data"
 
@@ -26,7 +27,7 @@ class MarkdownNoteRepository:
             raise NoteReadError("The path is outside the notes directory")
         return file
 
-    def list_notes(self, path: str = "") -> NoteListing:
+    def get_folder(self, path: str = "") -> Folder:
         directory = self._resolve_path(path)
         try:
             entries = sorted(directory.iterdir())
@@ -43,7 +44,7 @@ class MarkdownNoteRepository:
                 folders.append(relative)
             elif entry.is_file() and entry.suffix.lower() == ".md":
                 notes.append(relative)
-        return NoteListing(
+        return Folder(
             path=""
             if directory == self.root
             else directory.relative_to(self.root).as_posix(),

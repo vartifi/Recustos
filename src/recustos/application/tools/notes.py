@@ -1,12 +1,8 @@
-from typing import Any, Protocol
+from typing import Any
 
-from recustos.domain.notes import Note, NoteListing, NoteMatch
-
-
-class NoteRepository(Protocol):
-    def read(self, path: str) -> Note: ...
-
-    def list_notes(self, path: str = "") -> NoteListing: ...
+from recustos.application.ports import NoteRepository
+from recustos.domain.folders import Folder
+from recustos.domain.notes import Note, NoteMatch
 
 
 class NoteTools:
@@ -16,8 +12,8 @@ class NoteTools:
     def read_note(self, path: str) -> Note:
         return self.repository.read(path)
 
-    def list_notes(self, path: str = "") -> NoteListing:
-        return self.repository.list_notes(path)
+    def get_folder(self, path: str = "") -> Folder:
+        return self.repository.get_folder(path)
 
     def search_notes(
         self, query: str, path: str = "", limit: int = 20
@@ -31,9 +27,11 @@ class NoteTools:
         matches = []
         folders = [path]
         while folders:
-            listing = self.repository.list_notes(folders.pop())
-            folders.extend(reversed(listing.folders))
-            for note_path in listing.notes:
+            folder = self.repository.get_folder(folders.pop())
+            folders.extend(reversed(folder.folders))
+            for note_path in folder.notes:
+                if note_path.rsplit("/", 1)[-1].casefold() == "vault.md":
+                    continue
                 note = self.repository.read(note_path)
                 if (
                     query not in note.path.casefold()
@@ -61,8 +59,8 @@ class NoteTools:
                 "type": "function",
                 "name": "read_note",
                 "description": (
-                    "Read a .md file using a path returned by "
-                    "list_notes or search_notes."
+                    "Read the full original Markdown at an exact path returned by "
+                    "get_folder, search_notes or get_notify_paths."
                 ),
                 "parameters": {
                     "type": "object",
@@ -73,7 +71,7 @@ class NoteTools:
             },
             {
                 "type": "function",
-                "name": "list_notes",
+                "name": "get_folder",
                 "description": (
                     "List immediate folders and .md files inside the notes root. "
                     "Use path='' to list the root. "

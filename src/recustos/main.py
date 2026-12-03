@@ -1,10 +1,7 @@
 import logging
 import sys
 
-from recustos.application.agent import NoteAgent
-from recustos.application.note_tools import NoteTools
-from recustos.infrastucture.markdown_notes import DATA_ROOT, MarkdownNoteRepository
-from recustos.infrastucture.ollama_model import OllamaModel
+from recustos.bootstrap import create_agent
 from recustos.presentation.cli import create_parser, run_cli
 
 
@@ -18,17 +15,13 @@ def main() -> None:
         format="%(message)s",
     )
     try:
-        repository = MarkdownNoteRepository(arguments.notes or DATA_ROOT)
+        agent = create_agent(
+            arguments.model, arguments.host, arguments.notes, arguments.timeout
+        )
     except (OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    agent = NoteAgent(
-        model=OllamaModel(
-            model=arguments.model, host=arguments.host, timeout=arguments.timeout
-        ),
-        tools=NoteTools(repository),
-    )
     raise SystemExit(run_cli(agent, arguments.prompt, timeout=arguments.timeout))
 
 

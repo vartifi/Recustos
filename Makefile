@@ -1,28 +1,29 @@
 .DEFAULT_GOAL := help
 
-OLLAMA_MODEL ?= qwen2.5:3b
-OLLAMA_PORT ?= 11435
+DEEPSEEK_MODEL ?= deepseek-flash
 NOTES_DIR ?= ./data
 
-export OLLAMA_MODEL OLLAMA_PORT NOTES_DIR
+export DEEPSEEK_MODEL NOTES_DIR
 
-.PHONY: help ollama model build cli cli-local stop
+.PHONY: help build cli cli-local telegram telegram-local stop
 
 help:
-	@echo "Targets: ollama, model, build, cli, cli-local, stop. Pass ARGS for CLI options."
-
-ollama:
-	docker volume create ollama
-	docker compose up -d --wait ollama
-
-model:
-	docker compose exec ollama ollama pull $(OLLAMA_MODEL)
+	@echo "Targets: build, cli, cli-local, telegram, telegram-local, stop. Pass ARGS for options."
 
 build:
 	docker compose build cli
 
 cli:
-	docker compose run --rm --build cli $(ARGS)
+	docker compose run --rm --build -T cli $(ARGS)
+
+cli-local:
+	uv run --env-file .env recustos --model $(DEEPSEEK_MODEL) --notes "$(NOTES_DIR)" $(ARGS)
+
+telegram:
+	docker compose --profile telegram up -d --build telegram
+
+telegram-local:
+	uv run --env-file .env recustos-tg --model $(DEEPSEEK_MODEL) --notes "$(NOTES_DIR)" $(ARGS)
 
 stop:
-	docker compose stop ollama
+	docker compose stop telegram
